@@ -1,0 +1,171 @@
+#include<QTRSensors.h>
+#include <SoftwareSerial.h>
+
+
+QTRSensors qtr;
+
+const uint8_t SensorCount = 8;
+uint16_t sensorValues[SensorCount];
+int threshold[SensorCount];
+
+float Kp = 0.22;
+float Kd = 0.55;
+float Ki = 0;
+
+
+int p = 0;
+int i = 0;
+int d = 0;
+
+int calibrateswitch = PB4;
+int startswitch = PB13;
+int LED = PC13;
+
+int lasterror = 0;
+bool onoff = false;
+bool ok = false;
+bool firstsignal = false;
+
+
+int maxspeeda = 700; // out of 1023 since we are using 10 bit resolution
+int maxspeedb = 700;
+int basespeeda = 500;
+int basespeedb = 500;
+
+int IN1A = PA8;
+int IN2A = PA9;
+int IN1B = PB8;
+int IN2B = PB9;
+
+
+int signalpin = PB15;
+
+void setup() {
+analogWriteResolution(10);
+analogWriteFrequency(20000);
+
+Serial.begin(115200);
+
+qtr.setTypeAnalog();
+qtr.setSensorPins((const uint8_t[]){PA1, PA2, PA3, PA4, PA5, PA6, PA7, PB0}, SensorCount);
+qtr.setEmitterPin(QTRNoEmitterPin);
+
+pinMode(signalpin, INPUT);
+
+pinMode(IN1A, OUTPUT);
+pinMode(IN2A, OUTPUT);
+pinMode(IN1B, OUTPUT);
+pinMode(IN2B, OUTPUT);
+pinMode(LED, OUTPUT);
+digitalWrite(LED, HIGH);
+
+pinMode(calibrateswitch, INPUT_PULLDOWN);
+pinMode(startswitch, INPUT_PULLDOWN);
+
+forward_brake(0, 0);
+}
+void calibration(){
+  digitalWrite(LED, LOW);
+  for (uint16_t i=0; i<700; i++)
+  {
+    qtr.calibrate();
+    delay(5);
+  }
+  digitalWrite(LED, HIGH);
+
+  for (uint8_t s = 0; s < SensorCount; s++){
+    threshold[s] = (qtr.calibrationOn.minimum[s] + qtr.calibrationOn.maximum[s]) / 2;
+    Serial.print(threshold[s]);
+    Serial.print('\t');
+  }
+  Serial.println();
+}
+void loop() {
+
+  if (digitalRead(calibrateswitch) == HIGH){
+    calibration();
+  }
+
+  if (digitalRead(startswitch) == HIGH){
+    ok = true;
+  }
+  if(digitalRead(signalpin) == HIGH && firstsignal == true){
+    analogWrite(IN1A, 1023);
+    analogWrite(IN1B, 1023);
+    analogWrite(IN2A,1023);
+    analogWrite(IN2B, 1023);
+    ok = false;
+  }
+
+  if (ok == true){
+      PID_control();
+    }
+  else{
+      forward_brake(0,0);
+      i = 0;
+      lasterror = 0;
+  }
+}
+
+void forward_brake(int pwma, int pwmb){
+
+  pwma = constrain(pwma, -1023, 1023);
+  pwmb = constrain(pwmb, -1023, 1023);
+
+  if (pwma < 0){
+    analogWrite(IN2A, abs(pwma));
+    analogWrite(IN1A, 0);
+  }
+  else if (pwma >= 0){
+    analogWrite(IN1A, pwma);
+    analogWrite(IN2A, 0);
+  }
+
+  if (pwmb < 0){
+    analogWrite(IN2B, abs(pwmb));
+    analogWrite(IN1B, 0);
+  }
+  else if(pwmb >= 0) {
+    analogWrite(IN1B, pwmb);
+    analogWrite(IN2B, 0);
+  }
+}
+
+
+void PID_control() { 
+  uint16_t position = qtr.readLineBlack(sensorValues);
+  int error = 3500 - position;
+  p = error;
+  if (Ki>0){
+  i = i + error;
+  } else{
+    i = 0;
+  }
+  d = error - lasterror;
+  lasterror = error;
+  int motorspeed = int (p * Kp + i * Ki + d * Kd);
+
+  if ((sensorValues[0] > 600 || sensorValues[1] > 600) && (sensorValues[6] > 600 || sensorValues[7] > 600)) {
+    lasterror = 0;
+    forward_brake(basespeeda, basespeedb);
+    delayMicroseconds(500);
+    return;
+  }
+
+  if (position < 1200){
+    forward_brake(450,-450);
+    delayMicroseconds(500);
+    return;
+  }
+  if (position > 5800){
+    forward_brake(-450,450);
+    delayMicroseconds(500);
+    return;
+  }
+
+  int motorspeeda = constrain(basespeeda + motorspeed, -maxspeeda, maxspeeda);
+  int motorspeedb = constrain(basespeedb - motorspeed, -maxspeedb, maxspeedb);
+  
+  forward_brake(motorspeeda, motorspeedb);
+  delayMicroseconds(500);
+}
