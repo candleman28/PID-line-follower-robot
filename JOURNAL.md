@@ -12,6 +12,10 @@ created_at: 2026-11-5
 ![order-image4](https://github.com/candleman28/PID-line-follower-robot/raw/main/BOM4.png)
 i also got 3x 18650 3.7v 20A max continuous discharge 3000 mAh efest batteries(very cool)
 1 kg creality transparent petg filament.
+i don't know if buying and research and so on counts into the time but if it does the more the merrier yeah!!!
+
+**Total time spent: 1 hour**
+
 # November 5th: designed the schematic on kicad and the wheel and the mold used to mold the silicon around the wheel.
 Opened up kicad and connected all the components to get an image to refrence when wiring and an idea of how to incorprate wire paths 
 on the 3D CAD design for the main body of the line follower. added a voltage divider to know the output voltage of the 18650 batteries
