@@ -43,4 +43,198 @@ detail tweaks before tolerance testing took 1 hour so overall 2 hours today with
 **Total time spent: 2 hours**
 
 
+# November 10th: switched to stm32 blackpill and did second round of telrance testing and redesigned for new motors
+the nucleo f401re is way too big and clumpy i got stm32 blackpill and changed the body dimensions. i also reduced the lookahead distance and attempted to optimize for space and efficiency.
+i got new jsumo wheels insrtead of the N20 motors which is quite an upgrade but it required changing alot of the design
+took me over 4 iterations on the motor fixing
+2 iterations changing the sensor mount and orientation
+2 iterations getting the blackpill to pressfit
+![blackpill mini body](https://github.com/candleman28/PID-line-follower-robot/raw/main/blackpill%20mini%20body.png)
+![blackpill mini body v2](https://github.com/candleman28/PID-line-follower-robot/raw/main/black%20pill%20mini%20body%20V2.png)
+![iterations v2](https://github.com/candleman28/PID-line-follower-robot/raw/main/iterations%20v2.jpg)
+
+**Total time spent: 4 hours**
+
+# November 12th: fixed a weakpoint in the body joint and optamised for strength and weight
+the whole thing was a bit heavy so i cut off weight wherever i could safely. one of the tests launched the robot at a wall and broke it at an intersection so i reinforced and redesigned the spcific spot
+did everything in my power to optamisethe body and changed it as much as i can.
+![blackpill mini final version reinforced lightened](https://github.com/candleman28/PID-line-follower-robot/raw/main/blackpill%20mini%20final%20version%20reinforced%20lightened.png)
+
+**Total time spent: 2 hours**
+
+# November 15th: wrote the PID code as well as i could
+i know the code is bad but its the best i could do also i couldn't set up hackatime and i code on arduino ide anyways i dont like vs code. i dont mind if this section doesn't count since i technically didn't log it properly but i will try to get the time logged anyways: 
+
+#include<QTRSensors.h>
+#include <SoftwareSerial.h>
+
+QTRSensors qtr;
+
+const uint8_t SensorCount = 8;
+uint16_t sensorValues[SensorCount];
+int threshold[SensorCount];
+
+float Kp = 0.22;
+float Kd = 0.55;
+float Ki = 0;
+
+int p = 0;
+int i = 0;
+int d = 0;
+
+int calibrateswitch = PB4;
+int startswitch = PB13;
+int LED = PC13;
+
+int lasterror = 0;
+bool onoff = false;
+bool ok = false;
+bool firstsignal = false;
+
+int maxspeeda = 700; // out of 1023 since we are using 10 bit resolution
+int maxspeedb = 700;
+int basespeeda = 500;
+int basespeedb = 500;
+
+int IN1A = PA8;
+int IN2A = PA9;
+int IN1B = PB8;
+int IN2B = PB9;
+
+int signalpin = PB15;
+
+void setup() {
+analogWriteResolution(10);
+analogWriteFrequency(20000);
+
+Serial.begin(115200);
+
+qtr.setTypeAnalog();
+qtr.setSensorPins((const uint8_t[]){PA1, PA2, PA3, PA4, PA5, PA6, PA7, PB0}, SensorCount);
+qtr.setEmitterPin(QTRNoEmitterPin);
+
+pinMode(signalpin, INPUT);
+
+pinMode(IN1A, OUTPUT);
+pinMode(IN2A, OUTPUT);
+pinMode(IN1B, OUTPUT);
+pinMode(IN2B, OUTPUT);
+pinMode(LED, OUTPUT);
+digitalWrite(LED, HIGH);
+
+pinMode(calibrateswitch, INPUT_PULLDOWN);
+pinMode(startswitch, INPUT_PULLDOWN);
+
+forward_brake(0, 0);
+}
+void calibration(){
+  digitalWrite(LED, LOW);
+  for (uint16_t i=0; i<700; i++)
+  {
+    qtr.calibrate();
+    delay(5);
+  }
+  digitalWrite(LED, HIGH);
+
+  for (uint8_t s = 0; s < SensorCount; s++){
+    threshold[s] = (qtr.calibrationOn.minimum[s] + qtr.calibrationOn.maximum[s]) / 2;
+    Serial.print(threshold[s]);
+    Serial.print('\t');
+  }
+  Serial.println();
+}
+void loop() {
+
+  if (digitalRead(calibrateswitch) == HIGH){
+    calibration();
+  }
+
+  if (digitalRead(startswitch) == HIGH){
+    ok = true;
+  }
+  if(digitalRead(signalpin) == HIGH && firstsignal == true){
+    analogWrite(IN1A, 1023);
+    analogWrite(IN1B, 1023);
+    analogWrite(IN2A,1023);
+    analogWrite(IN2B, 1023);
+    ok = false;
+  }
+
+  if (ok == true){
+      PID_control();
+    }
+  else{
+      forward_brake(0,0);
+      i = 0;
+      lasterror = 0;
+  }
+}
+
+void forward_brake(int pwma, int pwmb){
+
+  pwma = constrain(pwma, -1023, 1023);
+  pwmb = constrain(pwmb, -1023, 1023);
+
+  if (pwma < 0){
+    analogWrite(IN2A, abs(pwma));
+    analogWrite(IN1A, 0);
+  }
+  else if (pwma >= 0){
+    analogWrite(IN1A, pwma);
+    analogWrite(IN2A, 0);
+  }
+
+  if (pwmb < 0){
+    analogWrite(IN2B, abs(pwmb));
+    analogWrite(IN1B, 0);
+  }
+  else if(pwmb >= 0) {
+    analogWrite(IN1B, pwmb);
+    analogWrite(IN2B, 0);
+  }
+}
+
+
+void PID_control() { 
+  uint16_t position = qtr.readLineBlack(sensorValues);
+  int error = 3500 - position;
+  p = error;
+  if (Ki>0){
+  i = i + error;
+  } else{
+    i = 0;
+  }
+  d = error - lasterror;
+  lasterror = error;
+  int motorspeed = int (p * Kp + i * Ki + d * Kd);
+
+  if ((sensorValues[0] > 600 || sensorValues[1] > 600) && (sensorValues[6] > 600 || sensorValues[7] > 600)) {
+    lasterror = 0;
+    forward_brake(basespeeda, basespeedb);
+    delayMicroseconds(500);
+    return;
+  }
+
+  if (position < 1200){
+    forward_brake(450,-450);
+    delayMicroseconds(500);
+    return;
+  }
+  if (position > 5800){
+    forward_brake(-450,450);
+    delayMicroseconds(500);
+    return;
+  }
+
+  int motorspeeda = constrain(basespeeda + motorspeed, -maxspeeda, maxspeeda);
+  int motorspeedb = constrain(basespeedb - motorspeed, -maxspeedb, maxspeedb);
+  
+  forward_brake(motorspeeda, motorspeedb);
+  delayMicroseconds(500);
+}
+
+**Total time spent: 3 hours**
+
+
+
 
