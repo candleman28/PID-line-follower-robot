@@ -233,6 +233,8 @@ void PID_control() {
   delayMicroseconds(500);
 }
 
+![PID code](https://github.com/candleman28/PID-line-follower-robot/raw/main/PID%20code.png)
+
 **Total time spent: 3 hours**
 
 
